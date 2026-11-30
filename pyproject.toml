@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agent-hub"
+version = "0.1.0"
+description = "Canonical dotfiles hub, adapter compiler, CLI, and TUI for AI coding agents"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [
+    { name = "Ethan" }
+]
+dependencies = [
+    "pydantic>=2.0.0",
+    "tomlkit>=0.12.0",
+    "typer>=0.12.0",
+    "rich>=13.0.0",
+    "textual>=0.70.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+]
+
+[project.scripts]
+agent-hub = "agent_hub.cli:main"
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agent_hub"]
