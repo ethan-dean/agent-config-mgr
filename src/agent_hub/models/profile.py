@@ -16,6 +16,7 @@ class BaseProfile(BaseModel):
     skills: BaseEnableList = Field(default_factory=BaseEnableList)
     rules: BaseEnableList = Field(default_factory=BaseEnableList)
     mcps: BaseEnableList = Field(default_factory=BaseEnableList)
+    plugins: BaseEnableList = Field(default_factory=BaseEnableList)
 
 
 class OverrideList(BaseModel):
@@ -45,4 +46,5 @@ class AgentProfile(BaseModel):
     skills: OverrideList = Field(default_factory=OverrideList)
     rules: OverrideList = Field(default_factory=OverrideList)
     mcps: McpOverrideList = Field(default_factory=McpOverrideList)
+    plugins: OverrideList = Field(default_factory=OverrideList)
     settings: AgentSettings = Field(default_factory=AgentSettings)

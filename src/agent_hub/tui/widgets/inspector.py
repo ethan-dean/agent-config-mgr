@@ -65,6 +65,28 @@ class InspectorDrawer(Static):
             if item_obj.description:
                 lines.append(Text(f"Description: {item_obj.description}", style="italic"))
             lines.append(Text(f"Transport: {item_obj.transport}", style="green"))
+        elif cat_key == "plugins" and item_id in catalog.plugins:
+            item_obj = catalog.plugins[item_id]
+            if item_obj.name and item_obj.name != item_id:
+                lines.append(Text(f"Name: {item_obj.name}", style="bold"))
+            if item_obj.version:
+                lines.append(Text(f"Version: {item_obj.version}", style="dim"))
+            if item_obj.description:
+                lines.append(Text(f"Description: {item_obj.description}", style="italic"))
+            lines.append(Text(f"Path: {item_obj.path}", style="dim"))
+            bundle_summary = (
+                f"Bundles: {len(item_obj.skills)} skills, "
+                f"{len(item_obj.rules)} rules, "
+                f"{len(item_obj.mcps)} MCPs"
+            )
+            lines.append(Text(bundle_summary, style="green"))
+            if item_obj.unsupported_extras:
+                lines.append(
+                    Text(
+                        f"Extras (not cross-compiled): {', '.join(item_obj.unsupported_extras)}",
+                        style="yellow",
+                    )
+                )
 
         if item_obj is not None:
             s_info = item_obj.source_info
@@ -149,6 +171,18 @@ class InspectorDrawer(Static):
                     lines.append(Text("Included in managed fenced rules block", style="green"))
                 else:
                     lines.append(Text("(Rule not active for this agent)", style="dim"))
+            elif cat_key == "plugins":
+                if item_id in (resolved.plugins if resolved else []):
+                    plugin = catalog.plugins.get(item_id)
+                    if plugin:
+                        if plugin.skills:
+                            lines.append(Text(f"Skills: {', '.join(plugin.skills.keys())}", style="green"))
+                        if plugin.rules:
+                            lines.append(Text(f"Rules: {', '.join(plugin.rules.keys())}", style="green"))
+                        if plugin.mcps:
+                            lines.append(Text(f"MCPs: {', '.join(plugin.mcps.keys())}", style="green"))
+                else:
+                    lines.append(Text("(Plugin not active for this agent)", style="dim"))
 
             lines.append(Text("─" * 40, style="dim"))
             lines.append(Text("Keybindings:", style="bold"))

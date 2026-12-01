@@ -9,6 +9,7 @@ from rich.syntax import Syntax
 from rich.text import Text
 
 from agent_hub.adapters import ADAPTERS, extract_fenced_block, hash_text, render_fenced_rules
+from agent_hub.core.resolver import effective_catalog_for_agent
 from agent_hub.models.catalog import Catalog
 from agent_hub.models.lock import AgentLockState, Lockfile
 from agent_hub.models.resolved import AgentSyncPlan, OpKind, PlannedOp, ResolvedAgentConfig, ResolvedHubState
@@ -30,7 +31,8 @@ def check_fenced_rules_status(
     else:
         return {"file_path": None, "in_sync": True, "status": "n/a"}
 
-    expected_block = render_fenced_rules(resolved.rules, catalog.rules)
+    eff_catalog = effective_catalog_for_agent(catalog, resolved)
+    expected_block = render_fenced_rules(resolved.rules, eff_catalog.rules)
     expected_hash = hash_text(expected_block) if expected_block else ""
 
     if not target_file.is_file():
@@ -94,9 +96,10 @@ def compile_hub_sync_plans(
             continue
 
         agent_lock = lock.agents.get(name, AgentLockState())
+        eff_catalog = effective_catalog_for_agent(resolved_hub.catalog, resolved)
         plan = adapter.compile(
             resolved=resolved,
-            catalog=resolved_hub.catalog,
+            catalog=eff_catalog,
             lock=agent_lock,
             home=home_dir,
         )

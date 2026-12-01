@@ -56,7 +56,7 @@ def run_diagnostics(hub_paths: HubPaths, home: Path | None = None) -> DoctorRepo
             DiagnosticIssue(
                 "INFO",
                 "Catalog",
-                f"Loaded {len(catalog.skills)} skills, {len(catalog.rules)} rules, {len(catalog.mcps)} MCPs",
+                f"Loaded {len(catalog.skills)} skills, {len(catalog.rules)} rules, {len(catalog.mcps)} MCPs, {len(catalog.plugins)} plugins",
             )
         )
     except Exception as e:
@@ -98,6 +98,23 @@ def run_diagnostics(hub_paths: HubPaths, home: Path | None = None) -> DoctorRepo
                 DiagnosticIssue(level, "Sources", f"MCP '{mcp_id}' is not available ({hint})")
             )
 
+    for plugin_id, plugin in catalog.plugins.items():
+        if not plugin.source_info.cached:
+            level = "WARNING" if plugin.source_info.kind == "git" else "ERROR"
+            hint = f"Run 'agent-hub fetch {plugin_id}'" if plugin.source_info.kind == "git" else f"Missing local path: {plugin.path}"
+            report.issues.append(
+                DiagnosticIssue(level, "Sources", f"Plugin '{plugin_id}' is not available ({hint})")
+            )
+        elif plugin.unsupported_extras:
+            extras_str = ", ".join(plugin.unsupported_extras)
+            report.issues.append(
+                DiagnosticIssue(
+                    "INFO",
+                    "Plugins",
+                    f"Plugin '{plugin_id}' contains agent-specific extras ({extras_str}) that are not compiled cross-agent",
+                )
+            )
+
     # 3. Base profile checks
     base = load_base_profile(hub_paths.base_profile)
     for s in base.skills.enable:
@@ -114,6 +131,11 @@ def run_diagnostics(hub_paths: HubPaths, home: Path | None = None) -> DoctorRepo
         if m not in catalog.mcps:
             report.issues.append(
                 DiagnosticIssue("ERROR", "Profiles", f"base.toml references missing MCP '{m}'")
+            )
+    for p in base.plugins.enable:
+        if p not in catalog.plugins:
+            report.issues.append(
+                DiagnosticIssue("ERROR", "Profiles", f"base.toml references missing plugin '{p}'")
             )
 
     # 4. Agent profiles and resolution

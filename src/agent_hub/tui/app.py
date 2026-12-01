@@ -218,6 +218,16 @@ class AgentHubApp(App):
                     file_to_open = self.paths.sources_file
                 else:
                     file_to_open = self.paths.mcps_dir / f"{item_id}.toml"
+            elif cat_key == "plugins":
+                plugin = self.manager.catalog.plugins.get(item_id)
+                if plugin and plugin.source_info.kind == "git":
+                    file_to_open = self.paths.sources_file
+                elif plugin:
+                    for rel in ("plugin.json", ".claude-plugin/plugin.json"):
+                        candidate = plugin.path / rel
+                        if candidate.is_file():
+                            file_to_open = candidate
+                            break
 
         if file_to_open and file_to_open.exists():
             with self.suspend():

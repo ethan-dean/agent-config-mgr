@@ -52,9 +52,25 @@ class SkillDefinition(BaseModel):
     source_info: SourceInfo = Field(default_factory=SourceInfo)
 
 
+class PluginDefinition(BaseModel):
+    """Canonical definition of a plugin bundle (skills, rules, and MCPs)."""
+
+    id: str
+    path: Path
+    name: str = ""
+    description: str = ""
+    version: str = ""
+    skills: dict[str, SkillDefinition] = Field(default_factory=dict)
+    rules: dict[str, RuleDefinition] = Field(default_factory=dict)
+    mcps: dict[str, McpDefinition] = Field(default_factory=dict)
+    unsupported_extras: list[str] = Field(default_factory=list)
+    source_info: SourceInfo = Field(default_factory=SourceInfo)
+
+
 class Catalog(BaseModel):
     """Aggregated canonical catalog."""
 
     skills: dict[str, SkillDefinition] = Field(default_factory=dict)
     rules: dict[str, RuleDefinition] = Field(default_factory=dict)
     mcps: dict[str, McpDefinition] = Field(default_factory=dict)
+    plugins: dict[str, PluginDefinition] = Field(default_factory=dict)

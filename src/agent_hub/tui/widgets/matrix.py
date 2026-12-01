@@ -57,6 +57,7 @@ class MatrixView(Vertical):
             ("Skills", sorted(catalog.skills.keys()), "skills", base.skills.enable),
             ("Rules", sorted(catalog.rules.keys()), "rules", base.rules.enable),
             ("MCPs", sorted(catalog.mcps.keys()), "mcps", base.mcps.enable),
+            ("Plugins", sorted(catalog.plugins.keys()), "plugins", base.plugins.enable),
         ]
 
         query = self.filter_query.strip().lower()

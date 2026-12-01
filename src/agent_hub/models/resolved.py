@@ -43,6 +43,7 @@ class ResolvedAgentConfig(BaseModel):
     skills: list[str] = Field(default_factory=list)
     rules: list[str] = Field(default_factory=list)
     mcps: dict[str, McpDefinition] = Field(default_factory=dict)
+    plugins: list[str] = Field(default_factory=list)
     provenance: dict[str, dict[str, CellState]] = Field(default_factory=dict)
     settings: AgentSettings = Field(default_factory=AgentSettings)
 

@@ -73,6 +73,7 @@ def init(
     paths.skills_dir.mkdir(parents=True, exist_ok=True)
     paths.rules_dir.mkdir(parents=True, exist_ok=True)
     paths.mcps_dir.mkdir(parents=True, exist_ok=True)
+    paths.plugins_dir.mkdir(parents=True, exist_ok=True)
     paths.profiles_dir.mkdir(parents=True, exist_ok=True)
     paths.state_dir.mkdir(parents=True, exist_ok=True)
 
@@ -213,6 +214,11 @@ remove = []
 # [[rules]]
 # id = "local-team-rules"
 # source = "~/work/team-rules.md"
+#
+# [[plugins]]
+# id = "deploy-tools"
+# source = "https://github.com/org/claude-plugins.git"
+# path = "plugins/deploy-tools"
 """,
             encoding="utf-8",
         )
@@ -254,6 +260,7 @@ def status(
     table.add_column("Skills", justify="center")
     table.add_column("Rules", justify="center")
     table.add_column("MCPs", justify="center")
+    table.add_column("Plugins", justify="center")
     table.add_column("Fenced Rules Status", justify="center")
     table.add_column("Sync State", justify="center")
 
@@ -279,6 +286,7 @@ def status(
             str(len(resolved.skills)),
             str(len(resolved.rules)),
             str(len(resolved.mcps)),
+            str(len(resolved.plugins)),
             fenced_display,
             sync_display,
         )
@@ -298,6 +306,7 @@ def status(
         ("Skills", sorted(catalog.skills.keys()), "skills", base.skills.enable),
         ("Rules", sorted(catalog.rules.keys()), "rules", base.rules.enable),
         ("MCPs", sorted(catalog.mcps.keys()), "mcps", base.mcps.enable),
+        ("Plugins", sorted(catalog.plugins.keys()), "plugins", base.plugins.enable),
     ]
 
     for cat_name, item_ids, cat_key, base_list in categories:

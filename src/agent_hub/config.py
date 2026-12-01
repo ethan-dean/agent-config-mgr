@@ -65,6 +65,10 @@ class HubPaths:
         return self.catalog_dir / "mcps"
 
     @property
+    def plugins_dir(self) -> Path:
+        return self.catalog_dir / "plugins"
+
+    @property
     def sources_file(self) -> Path:
         return self.catalog_dir / "sources.toml"
 

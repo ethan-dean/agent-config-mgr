@@ -51,6 +51,7 @@ class ProfileManager:
             self.base_doc["skills"] = {"enable": []}
             self.base_doc["rules"] = {"enable": []}
             self.base_doc["mcps"] = {"enable": []}
+            self.base_doc["plugins"] = {"enable": []}
 
         # Agent TOMLs
         self.agent_docs = {}
@@ -63,6 +64,7 @@ class ProfileManager:
                 doc["skills"] = {"add": [], "remove": []}
                 doc["rules"] = {"add": [], "remove": []}
                 doc["mcps"] = {"add": [], "remove": []}
+                doc["plugins"] = {"add": [], "remove": []}
                 self.agent_docs[agent_name] = doc
 
         self.recompute_resolved()

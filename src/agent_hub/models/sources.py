@@ -77,3 +77,4 @@ class SourcesManifest(BaseModel):
     skills: list[SourceEntry] = Field(default_factory=list)
     rules: list[SourceEntry] = Field(default_factory=list)
     mcps: list[SourceEntry] = Field(default_factory=list)
+    plugins: list[SourceEntry] = Field(default_factory=list)

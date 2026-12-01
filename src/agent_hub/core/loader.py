@@ -6,7 +6,13 @@ from pathlib import Path
 from typing import Any
 
 from agent_hub.core.fetcher import get_cached_commit, load_sources_manifest
-from agent_hub.models.catalog import Catalog, McpDefinition, RuleDefinition, SkillDefinition
+from agent_hub.models.catalog import (
+    Catalog,
+    McpDefinition,
+    PluginDefinition,
+    RuleDefinition,
+    SkillDefinition,
+)
 from agent_hub.models.lock import Lockfile
 from agent_hub.models.profile import AgentProfile, BaseProfile
 from agent_hub.models.sources import SourceEntry, SourceInfo, is_git_url, parse_git_source, repo_cache_key
@@ -56,6 +62,135 @@ def _parse_json_mcp_entry(mcp_id: str, raw: dict[str, Any], source_info: SourceI
         headers=server_data.get("headers", {}),
         env=server_data.get("env", {}),
         enabled=server_data.get("enabled", True),
+        source_info=source_info,
+    )
+
+
+def _substitute_plugin_root(val: Any, plugin_dir: Path) -> Any:
+    """Replace ${CLAUDE_PLUGIN_ROOT} and ${PLUGIN_ROOT} in plugin MCP fields."""
+    root_str = str(plugin_dir.resolve())
+    if isinstance(val, str):
+        return val.replace("${CLAUDE_PLUGIN_ROOT}", root_str).replace("${PLUGIN_ROOT}", root_str)
+    if isinstance(val, list):
+        return [_substitute_plugin_root(v, plugin_dir) for v in val]
+    if isinstance(val, dict):
+        return {k: _substitute_plugin_root(v, plugin_dir) for k, v in val.items()}
+    return val
+
+
+def _load_plugin_bundle(
+    plugin_id: str,
+    plugin_dir: Path,
+    source_info: SourceInfo,
+    fallback_desc: str = "",
+) -> PluginDefinition:
+    """Load a plugin directory (Antigravity, Claude Code, or Codex layout) as a PluginDefinition."""
+    name = plugin_id
+    description = fallback_desc
+    version = ""
+
+    # 1. Manifest metadata
+    for manifest_rel in (
+        "plugin.json",
+        ".claude-plugin/plugin.json",
+        ".antigravity-plugin/plugin.json",
+        ".gemini-plugin/plugin.json",
+    ):
+        manifest_path = plugin_dir / manifest_rel
+        if manifest_path.is_file():
+            try:
+                mdata = json.loads(manifest_path.read_text(encoding="utf-8"))
+                name = mdata.get("displayName") or mdata.get("name") or plugin_id
+                description = mdata.get("description") or description
+                version = mdata.get("version") or ""
+            except Exception:
+                pass
+            break
+
+    # 2. Bundled skills
+    skills: dict[str, SkillDefinition] = {}
+    skills_dir = plugin_dir / "skills"
+    if skills_dir.is_dir():
+        for item in sorted(skills_dir.iterdir()):
+            if item.is_dir() and not item.name.startswith("."):
+                skill_file = item / "SKILL.md"
+                desc = _extract_md_description(skill_file.read_text(encoding="utf-8")) if skill_file.is_file() else ""
+                skills[item.name] = SkillDefinition(
+                    id=item.name,
+                    path=item,
+                    skill_file=skill_file if skill_file.is_file() else item,
+                    description=desc,
+                    source_info=source_info,
+                )
+
+    # 3. Bundled rules
+    rules: dict[str, RuleDefinition] = {}
+    rules_dir = plugin_dir / "rules"
+    if rules_dir.is_dir():
+        for md_file in sorted(rules_dir.glob("*.md")):
+            content = md_file.read_text(encoding="utf-8")
+            rid = f"{plugin_id}/{md_file.stem}"
+            rules[rid] = RuleDefinition(
+                id=rid,
+                path=md_file,
+                description=_extract_md_description(content),
+                content=content,
+                source_info=source_info,
+            )
+    elif (plugin_dir / "AGENTS.md").is_file():
+        agents_md = plugin_dir / "AGENTS.md"
+        content = agents_md.read_text(encoding="utf-8")
+        rid = f"{plugin_id}/AGENTS"
+        rules[rid] = RuleDefinition(
+            id=rid,
+            path=agents_md,
+            description=_extract_md_description(content),
+            content=content,
+            source_info=source_info,
+        )
+
+    # 4. Bundled MCPs
+    mcps: dict[str, McpDefinition] = {}
+    mcps_dir = plugin_dir / "mcps"
+    if mcps_dir.is_dir():
+        for toml_file in sorted(mcps_dir.glob("*.toml")):
+            data = tomllib.loads(toml_file.read_text(encoding="utf-8"))
+            mid = data.get("id", toml_file.stem)
+            data["id"] = mid
+            data["source_info"] = source_info
+            for field in ("command", "args", "cwd", "url", "headers", "env"):
+                if field in data and data[field] is not None:
+                    data[field] = _substitute_plugin_root(data[field], plugin_dir)
+            mcps[mid] = McpDefinition(**data)
+
+    for mcp_json_name in ("mcp_config.json", ".mcp.json", "mcp.json"):
+        mcp_json_path = plugin_dir / mcp_json_name
+        if mcp_json_path.is_file():
+            raw = json.loads(mcp_json_path.read_text(encoding="utf-8"))
+            servers = raw.get("mcpServers", raw) if isinstance(raw, dict) else {}
+            if isinstance(servers, dict):
+                for mid, sdata in servers.items():
+                    if not isinstance(sdata, dict):
+                        continue
+                    norm = _substitute_plugin_root(sdata, plugin_dir)
+                    mcps[mid] = _parse_json_mcp_entry(mid, norm, source_info)
+
+    # 5. Detect agent-specific extras not compiled cross-agent
+    extras: list[str] = []
+    for extra_rel in ("hooks.json", "hooks/hooks.json", "commands", "agents"):
+        if (plugin_dir / extra_rel).exists():
+            extras.append(extra_rel)
+
+    return PluginDefinition(
+        id=plugin_id,
+        path=plugin_dir,
+        name=name,
+        description=description,
+        version=version,
+        skills=skills,
+        rules=rules,
+        mcps=mcps,
+        unsupported_extras=extras,
         source_info=source_info,
     )
 
@@ -188,6 +323,25 @@ def _load_external_sources(catalog: Catalog, catalog_dir: Path, cache_dir: Path)
                 source_info=info.model_copy(update={"cached": False}),
             )
 
+    # 4. External Plugins
+    for entry in manifest.plugins:
+        target_path, info = _resolve_entry_location(entry, hub_root, cache_dir)
+        if info.cached and target_path.is_dir():
+            catalog.plugins[entry.id] = _load_plugin_bundle(
+                plugin_id=entry.id,
+                plugin_dir=target_path,
+                source_info=info,
+                fallback_desc=entry.description,
+            )
+        else:
+            catalog.plugins[entry.id] = PluginDefinition(
+                id=entry.id,
+                path=target_path,
+                name=entry.id,
+                description=entry.description,
+                source_info=info.model_copy(update={"cached": False}),
+            )
+
 
 def load_catalog(catalog_dir: Path, cache_dir: Path | None = None) -> Catalog:
     """Load canonical skills, rules, MCP definitions, and external sources from disk."""
@@ -232,6 +386,17 @@ def load_catalog(catalog_dir: Path, cache_dir: Path | None = None) -> Catalog:
             if "id" not in data:
                 data["id"] = file_path.stem
             catalog.mcps[data["id"]] = McpDefinition(**data)
+
+    # Plugins: subdirectories inside catalog/plugins/
+    plugins_dir = catalog_dir / "plugins"
+    if plugins_dir.is_dir():
+        for item in sorted(plugins_dir.iterdir()):
+            if item.is_dir() and not item.name.startswith("."):
+                catalog.plugins[item.name] = _load_plugin_bundle(
+                    plugin_id=item.name,
+                    plugin_dir=item,
+                    source_info=SourceInfo(kind="catalog"),
+                )
 
     # External sources (catalog/sources.toml)
     _load_external_sources(catalog, catalog_dir, resolved_cache)

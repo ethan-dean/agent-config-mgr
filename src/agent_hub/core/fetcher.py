@@ -121,11 +121,12 @@ def fetch_git_repo(repo_url: str, ref: str | None, cache_dir: Path) -> tuple[Pat
 
 
 def find_source_entry(manifest: SourcesManifest, item_id: str) -> tuple[str, SourceEntry] | None:
-    """Find a SourceEntry by ID across skills, rules, and mcps."""
+    """Find a SourceEntry by ID across skills, rules, mcps, and plugins."""
     for category, entries in (
         ("skills", manifest.skills),
         ("rules", manifest.rules),
         ("mcps", manifest.mcps),
+        ("plugins", manifest.plugins),
     ):
         for entry in entries:
             if entry.id == item_id:
@@ -140,6 +141,7 @@ def list_remote_entries(manifest: SourcesManifest) -> list[tuple[str, SourceEntr
         ("skills", manifest.skills),
         ("rules", manifest.rules),
         ("mcps", manifest.mcps),
+        ("plugins", manifest.plugins),
     ):
         for entry in entries:
             if is_git_url(entry.source):

@@ -124,10 +124,40 @@ def resolve_agent(
         override_keys=override_mcp_ids,
     )
 
+    # 4. Plugins
+    all_plugin_ids = set(catalog.plugins.keys())
+    resolved_plugins, plugin_prov = resolve_category(
+        base_enabled=base.plugins.enable,
+        add_list=profile.plugins.add,
+        remove_list=profile.plugins.remove,
+        all_known_ids=all_plugin_ids,
+    )
+
+    # Unpack active plugins into skills, rules, and MCPs
+    plugin_mcps: dict[str, McpDefinition] = {}
+    for plugin_id in resolved_plugins:
+        plugin = catalog.plugins.get(plugin_id)
+        if not plugin or not plugin.source_info.cached:
+            continue
+        for sid in plugin.skills:
+            if sid not in resolved_skills:
+                resolved_skills.append(sid)
+        for rid in plugin.rules:
+            if rid not in resolved_rules:
+                resolved_rules.append(rid)
+        for mid, mdef in plugin.mcps.items():
+            if mid not in plugin_mcps:
+                plugin_mcps[mid] = mdef
+
     # Compile resolved MCP dictionary with overrides and env substitution
     resolved_mcps: dict[str, McpDefinition] = {}
-    for mcp_id in resolved_mcp_ids:
-        base_mcp = catalog.mcps.get(mcp_id)
+    all_active_mcp_ids = list(resolved_mcp_ids)
+    for mid in plugin_mcps:
+        if mid not in resolved_mcps and mid not in all_active_mcp_ids:
+            all_active_mcp_ids.append(mid)
+
+    for mcp_id in all_active_mcp_ids:
+        base_mcp = catalog.mcps.get(mcp_id) or plugin_mcps.get(mcp_id)
         if not base_mcp:
             # If not in catalog, create a basic placeholder
             base_mcp = McpDefinition(id=mcp_id)
@@ -154,12 +184,38 @@ def resolve_agent(
         skills=resolved_skills,
         rules=resolved_rules,
         mcps=resolved_mcps,
+        plugins=resolved_plugins,
         provenance={
             "skills": skill_prov,
             "rules": rule_prov,
             "mcps": mcp_prov,
+            "plugins": plugin_prov,
         },
         settings=profile.settings,
+    )
+
+
+def effective_catalog_for_agent(catalog: Catalog, resolved: ResolvedAgentConfig) -> Catalog:
+    """Return a Catalog view augmented with skills and rules from active plugins."""
+    if not resolved.plugins:
+        return catalog
+
+    skills = dict(catalog.skills)
+    rules = dict(catalog.rules)
+    for plugin_id in resolved.plugins:
+        plugin = catalog.plugins.get(plugin_id)
+        if not plugin or not plugin.source_info.cached:
+            continue
+        for sid, sdef in plugin.skills.items():
+            skills.setdefault(sid, sdef)
+        for rid, rdef in plugin.rules.items():
+            rules.setdefault(rid, rdef)
+
+    return Catalog(
+        skills=skills,
+        rules=rules,
+        mcps=catalog.mcps,
+        plugins=catalog.plugins,
     )
 
 
