@@ -221,7 +221,7 @@ def plan_json_mcp_file(
         # If no servers remain and was created by us, can leave as empty dict or delete key
         new_data[root_key] = {}
 
-    new_content = json.dumps(new_data, indent=2) + "\n"
+    new_content = json.dumps(new_data, indent=2, ensure_ascii=False) + "\n"
 
     if old_content is None or old_content != new_content:
         ops.append(

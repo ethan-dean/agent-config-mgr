@@ -13,7 +13,13 @@ COLUMNS = ["Type", "Resource", "Base", "Claude", "Codex", "Antigravity"]
 
 class MatrixTable(DataTable):
     """Custom DataTable configured for cell-level matrix navigation."""
-    pass
+
+    BINDINGS = [
+        Binding("h", "cursor_left", "Left", show=False),
+        Binding("j", "cursor_down", "Down", show=False),
+        Binding("k", "cursor_up", "Up", show=False),
+        Binding("l", "cursor_right", "Right", show=False),
+    ]
 
 
 class MatrixView(Vertical):
@@ -105,7 +111,9 @@ class MatrixView(Vertical):
     def get_selected_cell_info(self) -> tuple[str, str, str] | None:
         """Return (category, item_id, column_name) for current cursor position."""
         table = self.query_one(MatrixTable)
-        if table.cursor_coordinate is None:
+        if table.row_count == 0 or table.cursor_coordinate is None:
+            return None
+        if not table.is_valid_coordinate(table.cursor_coordinate):
             return None
 
         row_idx, col_idx = table.cursor_coordinate

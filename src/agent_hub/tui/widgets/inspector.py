@@ -68,10 +68,11 @@ class InspectorDrawer(Static):
         lines.append(Text("─" * 40, style="dim"))
 
         # 2. Column specific info
-        if col == "Resource":
+        if col in ("Type", "Resource"):
             lines.append(Text("Press 'e' to edit canonical definition in $EDITOR", style="yellow"))
         elif col == "Base":
-            in_base = item_id in self.manager.base_profile.__dict__.get(cat_key, BaseProfile()).enable
+            base_section = getattr(self.manager.base_profile, cat_key, None)
+            in_base = item_id in (base_section.enable if base_section else [])
             status_str = "Enabled in Base [✓]" if in_base else "Disabled in Base [ ]"
             lines.append(Text(f"Base Profile Status: {status_str}", style="bold green" if in_base else "dim"))
             lines.append(Text("Press 'Space' to toggle in base profile", style="yellow"))

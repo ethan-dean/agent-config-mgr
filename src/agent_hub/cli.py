@@ -15,6 +15,7 @@ from agent_hub.core.compiler import (
     check_fenced_rules_status,
     compile_hub_sync_plans,
     generate_plan_diffs,
+    render_plan_diffs_rich,
 )
 from agent_hub.core.doctor import run_diagnostics
 from agent_hub.core.env import get_combined_env
@@ -40,6 +41,14 @@ console = Console()
 def get_paths(hub_dir: Path | None) -> HubPaths:
     root = find_hub_dir(hub_dir)
     return HubPaths(root)
+
+
+def require_hub_paths(hub_dir: Path | None) -> HubPaths:
+    paths = get_paths(hub_dir)
+    if not paths.catalog_dir.is_dir():
+        console.print(f"[red]Error:[/red] No hub found at {paths.root}. Run `agent-hub init` first.")
+        raise typer.Exit(1)
+    return paths
 
 
 @app.command()
@@ -181,16 +190,15 @@ remove = []
 
 @app.command()
 def status(
+    ctx: typer.Context,
     hub_dir: Annotated[
         Optional[Path],
         typer.Option("--hub-dir", help="Path to dotfiles agent-hub directory"),
     ] = None,
 ):
     """Inspect resolved configurations, cell states, and drift status across agents."""
-    paths = get_paths(hub_dir)
-    if not paths.catalog_dir.is_dir():
-        console.print(f"[red]Error:[/red] No hub found at {paths.root}. Run `agent-hub init` first.")
-        raise typer.Exit(1)
+    effective_hub_dir = hub_dir or (ctx.obj.get("hub_dir") if isinstance(ctx.obj, dict) else None)
+    paths = require_hub_paths(effective_hub_dir)
 
     catalog = load_catalog(paths.catalog_dir)
     base = load_base_profile(paths.base_profile)
@@ -283,6 +291,7 @@ def status(
 
 @app.command()
 def diff(
+    ctx: typer.Context,
     hub_dir: Annotated[
         Optional[Path],
         typer.Option("--hub-dir", help="Path to dotfiles agent-hub directory"),
@@ -293,7 +302,8 @@ def diff(
     ] = None,
 ):
     """Preview unified diffs and symlink changes before syncing."""
-    paths = get_paths(hub_dir)
+    effective_hub_dir = hub_dir or (ctx.obj.get("hub_dir") if isinstance(ctx.obj, dict) else None)
+    paths = require_hub_paths(effective_hub_dir)
     catalog = load_catalog(paths.catalog_dir)
     base = load_base_profile(paths.base_profile)
     profiles = load_all_agent_profiles(paths.profiles_dir)
@@ -310,18 +320,17 @@ def diff(
     target_agents = [a.strip() for a in agent.split(",")] if agent else None
     plans = compile_hub_sync_plans(resolved_hub, lock, target_agents=target_agents)
 
-    diff_lines = generate_plan_diffs(plans)
-    if not diff_lines:
+    rendered_diffs = render_plan_diffs_rich(plans)
+    if rendered_diffs is None:
         console.print("[green]No drift detected. All target files and symlinks are in sync.[/green]")
         return
 
-    diff_text = "\n".join(diff_lines)
-    syntax = Syntax(diff_text, "diff", theme="monokai", line_numbers=False)
-    console.print(syntax)
+    console.print(rendered_diffs)
 
 
 @app.command()
 def sync(
+    ctx: typer.Context,
     hub_dir: Annotated[
         Optional[Path],
         typer.Option("--hub-dir", help="Path to dotfiles agent-hub directory"),
@@ -340,7 +349,8 @@ def sync(
     ] = False,
 ):
     """Compile and apply canonical definitions to all agent target configurations."""
-    paths = get_paths(hub_dir)
+    effective_hub_dir = hub_dir or (ctx.obj.get("hub_dir") if isinstance(ctx.obj, dict) else None)
+    paths = require_hub_paths(effective_hub_dir)
     catalog = load_catalog(paths.catalog_dir)
     base = load_base_profile(paths.base_profile)
     profiles = load_all_agent_profiles(paths.profiles_dir)
@@ -359,9 +369,9 @@ def sync(
 
     if dry_run:
         console.print("[bold yellow]Dry-run mode enabled. No changes will be written.[/bold yellow]\n")
-        diff_lines = generate_plan_diffs(plans)
-        if diff_lines:
-            console.print(Syntax("\n".join(diff_lines), "diff", theme="monokai"))
+        rendered_diffs = render_plan_diffs_rich(plans)
+        if rendered_diffs is not None:
+            console.print(rendered_diffs)
         else:
             console.print("[green]Everything is already in sync.[/green]")
         return
@@ -384,13 +394,15 @@ def sync(
 
 @app.command()
 def doctor(
+    ctx: typer.Context,
     hub_dir: Annotated[
         Optional[Path],
         typer.Option("--hub-dir", help="Path to dotfiles agent-hub directory"),
     ] = None,
 ):
     """Validate catalog schemas, executables in PATH, and environment variable references."""
-    paths = get_paths(hub_dir)
+    effective_hub_dir = hub_dir or (ctx.obj.get("hub_dir") if isinstance(ctx.obj, dict) else None)
+    paths = get_paths(effective_hub_dir)
     report = run_diagnostics(paths)
 
     table = Table(title="Agent-Hub Diagnostic Report")
@@ -419,6 +431,7 @@ def doctor(
 
 @app.command()
 def tui(
+    ctx: typer.Context,
     hub_dir: Annotated[
         Optional[Path],
         typer.Option("--hub-dir", help="Path to dotfiles agent-hub directory"),
@@ -427,7 +440,8 @@ def tui(
     """Launch interactive TUI for matrix toggles, override editing, and diff preview."""
     from agent_hub.tui.app import AgentHubApp
 
-    paths = get_paths(hub_dir)
+    effective_hub_dir = hub_dir or (ctx.obj.get("hub_dir") if isinstance(ctx.obj, dict) else None)
+    paths = require_hub_paths(effective_hub_dir)
     app_instance = AgentHubApp(hub_paths=paths)
     app_instance.run()
 
@@ -441,10 +455,13 @@ def main_callback(
     ] = None,
 ):
     """Interactive TUI (default when run interactively) or CLI dispatcher."""
+    ctx.ensure_object(dict)
+    if hub_dir is not None:
+        ctx.obj["hub_dir"] = hub_dir
     if ctx.invoked_subcommand is None:
         if sys.stdin.isatty():
             from agent_hub.tui.app import AgentHubApp
-            paths = get_paths(hub_dir)
+            paths = require_hub_paths(hub_dir)
             app_instance = AgentHubApp(hub_paths=paths)
             app_instance.run()
         else:

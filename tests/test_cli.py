@@ -37,3 +37,18 @@ def test_cli_doctor(sample_hub: HubPaths, monkeypatch):
     assert "Agent-Hub Diagnostic Report" in doc_res.stdout
     # Should exit 0 because no fatal errors exist
     assert doc_res.exit_code == 0
+
+
+def test_cli_missing_hub_dir_shows_clean_error(tmp_path: Path):
+    missing_dir = tmp_path / "does_not_exist"
+    for cmd in ("status", "diff", "sync", "tui"):
+        res = runner.invoke(app, [cmd, "--hub-dir", str(missing_dir)])
+        assert res.exit_code == 1
+        assert "No hub found at" in res.stdout
+        assert "agent-hub init" in res.stdout
+
+
+def test_cli_root_hub_dir_option_forwarded(sample_hub: HubPaths):
+    res = runner.invoke(app, ["--hub-dir", str(sample_hub.root), "status"])
+    assert res.exit_code == 0
+    assert "Agent-Hub Status" in res.stdout

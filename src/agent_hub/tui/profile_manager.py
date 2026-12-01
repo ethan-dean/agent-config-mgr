@@ -125,7 +125,8 @@ class ProfileManager:
             remove_arr = self._ensure_array(agent_doc[cat_key], "remove")
 
             # Check if item is enabled in Base
-            base_enable = self.base_profile.__dict__.get(cat_key, BaseProfile()).enable
+            base_section = getattr(self.base_profile, cat_key, None)
+            base_enable = base_section.enable if base_section else []
             in_base = item_id in base_enable
 
             if in_base:

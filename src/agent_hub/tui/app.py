@@ -122,6 +122,8 @@ class AgentHubApp(App):
         if cell_info:
             cat_name, item_id, col_name = cell_info
             inspector.update_cell(cat_name, item_id, col_name)
+        else:
+            inspector.update_cell("", "", "")
 
     def action_cycle_cell(self) -> None:
         matrix_view = self.query_one(MatrixView)

@@ -7,7 +7,7 @@ from textual.containers import Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Header, Static
 
-from agent_hub.core.compiler import compile_hub_sync_plans, generate_plan_diffs
+from agent_hub.core.compiler import compile_hub_sync_plans, render_plan_diffs_rich
 from agent_hub.core.executor import execute_plan
 from agent_hub.core.loader import save_lockfile
 from agent_hub.tui.profile_manager import ProfileManager
@@ -74,14 +74,13 @@ class DiffModal(ModalScreen[bool]):
             lock=self.manager.lock,
             home=self.manager.home,
         )
-        diff_lines = generate_plan_diffs(plans)
+        rendered_diffs = render_plan_diffs_rich(plans)
 
         content_widget = self.query_one("#diff-content", Static)
-        if not diff_lines:
+        if rendered_diffs is None:
             content_widget.update("[green]All target files and symlinks are fully in sync with current hub state.[/green]")
         else:
-            diff_text = "\n".join(diff_lines)
-            content_widget.update(Syntax(diff_text, "diff", theme="monokai", line_numbers=False))
+            content_widget.update(rendered_diffs)
 
     def action_dismiss_modal(self) -> None:
         self.dismiss(False)

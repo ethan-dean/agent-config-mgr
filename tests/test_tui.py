@@ -23,6 +23,24 @@ async def test_tui_app_lifecycle_and_keybindings(sample_hub: HubPaths, fake_home
         table.move_cursor(row=0, column=3)
         await pilot.pause()
 
+        # Vim-style hjkl directional navigation
+        await pilot.press("j")
+        await pilot.pause()
+        assert table.cursor_coordinate.row == 1
+        assert table.cursor_coordinate.column == 3
+
+        await pilot.press("l")
+        await pilot.pause()
+        assert table.cursor_coordinate.column == 4
+
+        await pilot.press("h")
+        await pilot.pause()
+        assert table.cursor_coordinate.column == 3
+
+        await pilot.press("k")
+        await pilot.pause()
+        assert table.cursor_coordinate.row == 0
+
         # Space key toggles cell
         initial_dirty = app.manager.dirty
         await pilot.press("space")

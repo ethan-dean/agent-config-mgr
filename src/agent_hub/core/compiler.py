@@ -4,6 +4,10 @@ import difflib
 from pathlib import Path
 from typing import Any
 
+from rich.console import Group, RenderableType
+from rich.syntax import Syntax
+from rich.text import Text
+
 from agent_hub.adapters import ADAPTERS, extract_fenced_block, hash_text, render_fenced_rules
 from agent_hub.models.catalog import Catalog
 from agent_hub.models.lock import AgentLockState, Lockfile
@@ -106,32 +110,92 @@ def generate_plan_diffs(plans: dict[str, AgentSyncPlan]) -> list[str]:
     diff_lines: list[str] = []
 
     for agent_name, plan in plans.items():
-        agent_diffs: list[str] = []
+        file_sections: list[str] = []
+        symlink_lines: list[str] = []
+        conflict_lines: list[str] = []
+
         for op in plan.ops:
             if op.kind == OpKind.FILE_WRITE and op.new_content is not None:
-                old_lines = (op.old_content or "").splitlines(keepends=True)
-                new_lines = op.new_content.splitlines(keepends=True)
+                old_lines = (op.old_content or "").splitlines()
+                new_lines = op.new_content.splitlines()
                 diff = list(
                     difflib.unified_diff(
                         old_lines,
                         new_lines,
                         fromfile=f"a/{op.target_path.name} (current)",
                         tofile=f"b/{op.target_path.name} (planned)",
+                        lineterm="",
                     )
                 )
                 if diff:
-                    agent_diffs.append(f"--- File: {op.target_path} ---")
-                    agent_diffs.extend("".join(diff).splitlines())
+                    file_sections.append(f"File: {op.target_path}")
+                    file_sections.extend(diff)
             elif op.kind == OpKind.SYMLINK_CREATE and op.source_path:
-                agent_diffs.append(f"+ SYMLINK {op.target_path} -> {op.source_path}")
+                symlink_lines.append(f"  + Create symlink: {op.target_path} -> {op.source_path}")
             elif op.kind == OpKind.SYMLINK_REMOVE:
-                agent_diffs.append(f"- PRUNE SYMLINK {op.target_path}")
+                symlink_lines.append(f"  - Prune symlink: {op.target_path}")
             elif op.kind == OpKind.CONFLICT:
-                agent_diffs.append(f"! CONFLICT: {op.description}")
+                conflict_lines.append(f"  ! Conflict: {op.description}")
 
-        if agent_diffs:
+        if file_sections or symlink_lines or conflict_lines:
             diff_lines.append(f"=== Agent: {agent_name} ===")
-            diff_lines.extend(agent_diffs)
+            diff_lines.extend(file_sections)
+            if symlink_lines:
+                diff_lines.append("Symlinks:")
+                diff_lines.extend(symlink_lines)
+            if conflict_lines:
+                diff_lines.append("Conflicts:")
+                diff_lines.extend(conflict_lines)
             diff_lines.append("")
 
     return diff_lines
+
+
+def render_plan_diffs_rich(plans: dict[str, AgentSyncPlan]) -> RenderableType | None:
+    """Render planned diffs and symlink/conflict operations as Rich renderables."""
+    renderables: list[RenderableType] = []
+
+    for agent_name, plan in plans.items():
+        agent_items: list[RenderableType] = []
+        symlink_items: list[Text] = []
+        conflict_items: list[Text] = []
+
+        for op in plan.ops:
+            if op.kind == OpKind.FILE_WRITE and op.new_content is not None:
+                old_lines = (op.old_content or "").splitlines()
+                new_lines = op.new_content.splitlines()
+                diff = list(
+                    difflib.unified_diff(
+                        old_lines,
+                        new_lines,
+                        fromfile=f"a/{op.target_path.name} (current)",
+                        tofile=f"b/{op.target_path.name} (planned)",
+                        lineterm="",
+                    )
+                )
+                if diff:
+                    agent_items.append(Text(f"File: {op.target_path}", style="bold white"))
+                    agent_items.append(
+                        Syntax("\n".join(diff), "diff", theme="monokai", line_numbers=False, word_wrap=True)
+                    )
+            elif op.kind == OpKind.SYMLINK_CREATE and op.source_path:
+                symlink_items.append(Text(f"  + Create symlink: {op.target_path} -> {op.source_path}", style="green"))
+            elif op.kind == OpKind.SYMLINK_REMOVE:
+                symlink_items.append(Text(f"  - Prune symlink: {op.target_path}", style="red"))
+            elif op.kind == OpKind.CONFLICT:
+                conflict_items.append(Text(f"  ! Conflict: {op.description}", style="bold red"))
+
+        if agent_items or symlink_items or conflict_items:
+            renderables.append(Text(f"=== Agent: {agent_name} ===", style="bold cyan"))
+            renderables.extend(agent_items)
+            if symlink_items:
+                renderables.append(Text("Symlinks:", style="bold yellow"))
+                renderables.extend(symlink_items)
+            if conflict_items:
+                renderables.append(Text("Conflicts:", style="bold red"))
+                renderables.extend(conflict_items)
+            renderables.append(Text(""))
+
+    if not renderables:
+        return None
+    return Group(*renderables)
