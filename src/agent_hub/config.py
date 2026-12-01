@@ -65,6 +65,10 @@ class HubPaths:
         return self.catalog_dir / "mcps"
 
     @property
+    def sources_file(self) -> Path:
+        return self.catalog_dir / "sources.toml"
+
+    @property
     def profiles_dir(self) -> Path:
         return self.root / "profiles"
 
@@ -75,6 +79,10 @@ class HubPaths:
     @property
     def state_dir(self) -> Path:
         return self.root / "state"
+
+    @property
+    def cache_dir(self) -> Path:
+        return self.state_dir / "cache"
 
     @property
     def lock_file(self) -> Path:

@@ -9,6 +9,7 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import DataTable, Footer, Header, Input, Static
 
 from agent_hub.config import HubPaths, find_hub_dir
+from agent_hub.core.fetcher import FetchError, fetch_source
 from agent_hub.tui.profile_manager import ProfileManager
 from agent_hub.tui.screens.diff_modal import DiffModal
 from agent_hub.tui.widgets.inspector import InspectorDrawer
@@ -66,6 +67,7 @@ class AgentHubApp(App):
         Binding("slash", "focus_filter", "Search"),
         Binding("d", "open_diff", "Diff / Dry Run"),
         Binding("s", "save_and_sync", "Save & Sync"),
+        Binding("f", "fetch_selected", "Fetch Remote"),
         Binding("r", "reload_all", "Reload"),
         Binding("q", "quit", "Quit"),
     ]
@@ -157,6 +159,25 @@ class AgentHubApp(App):
         self.update_inspector_selection()
         self.notify("Reloaded all catalog items and profiles from disk.", title="Reloaded")
 
+    def action_fetch_selected(self) -> None:
+        matrix_view = self.query_one(MatrixView)
+        cell_info = matrix_view.get_selected_cell_info()
+        if not cell_info:
+            return
+
+        _, item_id, _ = cell_info
+        try:
+            res = fetch_source(self.paths, item_id)
+        except FetchError as fe:
+            self.notify(str(fe), title="Fetch", severity="warning")
+            return
+
+        self.manager.reload()
+        matrix_view.populate_table()
+        self.update_sync_banner()
+        self.update_inspector_selection()
+        self.notify(res.message, title="Fetch Complete")
+
     def action_open_editor(self) -> None:
         matrix_view = self.query_one(MatrixView)
         cell_info = matrix_view.get_selected_cell_info()
@@ -174,13 +195,29 @@ class AgentHubApp(App):
         elif col_name in ("Claude", "Codex", "Antigravity"):
             file_to_open = self.paths.profiles_dir / f"{col_name.lower()}.toml"
         else:
-            # Canonical file in catalog
+            # Canonical file in catalog or external source
             if cat_key == "skills":
-                file_to_open = self.paths.skills_dir / item_id / "SKILL.md"
+                skill = self.manager.catalog.skills.get(item_id)
+                if skill and skill.source_info.kind == "git":
+                    file_to_open = self.paths.sources_file
+                elif skill and skill.source_info.kind == "local":
+                    file_to_open = skill.skill_file if skill.skill_file.is_file() else skill.path
+                else:
+                    file_to_open = self.paths.skills_dir / item_id / "SKILL.md"
             elif cat_key == "rules":
-                file_to_open = self.paths.rules_dir / f"{item_id}.md"
+                rule = self.manager.catalog.rules.get(item_id)
+                if rule and rule.source_info.kind == "git":
+                    file_to_open = self.paths.sources_file
+                elif rule and rule.source_info.kind == "local":
+                    file_to_open = rule.path
+                else:
+                    file_to_open = self.paths.rules_dir / f"{item_id}.md"
             elif cat_key == "mcps":
-                file_to_open = self.paths.mcps_dir / f"{item_id}.toml"
+                mcp = self.manager.catalog.mcps.get(item_id)
+                if mcp and mcp.source_info.kind in ("git", "local"):
+                    file_to_open = self.paths.sources_file
+                else:
+                    file_to_open = self.paths.mcps_dir / f"{item_id}.toml"
 
         if file_to_open and file_to_open.exists():
             with self.suspend():

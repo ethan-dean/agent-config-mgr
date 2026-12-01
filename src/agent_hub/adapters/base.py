@@ -99,6 +99,15 @@ def plan_symlinks(
         item = catalog_items.get(item_id)
         if not item:
             continue
+        if not item.source_info.cached:
+            ops.append(
+                PlannedOp(
+                    kind=OpKind.WARNING,
+                    target_path=target_dir / f"{item_id}{file_suffix}",
+                    description=f"'{item_id}' is not fetched/available at {item.path}; run 'agent-hub fetch {item_id}'",
+                )
+            )
+            continue
         link_name = f"{item_id}{file_suffix}"
         link_path = target_dir / link_name
         active_paths.add(link_path.resolve())

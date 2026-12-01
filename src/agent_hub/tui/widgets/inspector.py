@@ -47,23 +47,40 @@ class InspectorDrawer(Static):
         lines.append(Text(f"Resource: {item_id}", style="bold white"))
         lines.append(Text(f"Type: {self.current_cat}", style="cyan"))
 
-        # Catalog description
+        # Catalog description and source info
         catalog = self.manager.catalog
+        item_obj = None
         if cat_key == "skills" and item_id in catalog.skills:
-            desc = catalog.skills[item_id].description
-            if desc:
-                lines.append(Text(f"Description: {desc}", style="italic"))
-            lines.append(Text(f"Source: {catalog.skills[item_id].path}", style="dim"))
+            item_obj = catalog.skills[item_id]
+            if item_obj.description:
+                lines.append(Text(f"Description: {item_obj.description}", style="italic"))
+            lines.append(Text(f"Path: {item_obj.path}", style="dim"))
         elif cat_key == "rules" and item_id in catalog.rules:
-            desc = catalog.rules[item_id].description
-            if desc:
-                lines.append(Text(f"Description: {desc}", style="italic"))
-            lines.append(Text(f"Source: {catalog.rules[item_id].path}", style="dim"))
+            item_obj = catalog.rules[item_id]
+            if item_obj.description:
+                lines.append(Text(f"Description: {item_obj.description}", style="italic"))
+            lines.append(Text(f"Path: {item_obj.path}", style="dim"))
         elif cat_key == "mcps" and item_id in catalog.mcps:
-            mcp = catalog.mcps[item_id]
-            if mcp.description:
-                lines.append(Text(f"Description: {mcp.description}", style="italic"))
-            lines.append(Text(f"Transport: {mcp.transport}", style="green"))
+            item_obj = catalog.mcps[item_id]
+            if item_obj.description:
+                lines.append(Text(f"Description: {item_obj.description}", style="italic"))
+            lines.append(Text(f"Transport: {item_obj.transport}", style="green"))
+
+        if item_obj is not None:
+            s_info = item_obj.source_info
+            if s_info.kind == "git":
+                ref_str = f" @ {s_info.commit or s_info.ref or 'HEAD'}"
+                lines.append(Text(f"Origin: git ({s_info.source}{ref_str})", style="cyan"))
+                if s_info.subpath:
+                    lines.append(Text(f"Subpath: {s_info.subpath}", style="dim"))
+                if not s_info.cached:
+                    lines.append(Text("Status: Not fetched yet — press 'f' to fetch", style="bold yellow"))
+                else:
+                    lines.append(Text("Press 'f' to pull latest remote changes into cache", style="yellow"))
+            elif s_info.kind == "local":
+                lines.append(Text(f"Origin: local ({s_info.source})", style="cyan"))
+                if not s_info.cached:
+                    lines.append(Text("Status: Local source path missing!", style="bold red"))
 
         lines.append(Text("─" * 40, style="dim"))
 

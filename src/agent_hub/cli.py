@@ -20,6 +20,14 @@ from agent_hub.core.compiler import (
 from agent_hub.core.doctor import run_diagnostics
 from agent_hub.core.env import get_combined_env
 from agent_hub.core.executor import ExecutionError, execute_plan
+from agent_hub.core.fetcher import (
+    FetchError,
+    ensure_cache_gitignore,
+    fetch_all_sources,
+    fetch_source,
+    list_remote_entries,
+    load_sources_manifest,
+)
 from agent_hub.core.loader import (
     load_all_agent_profiles,
     load_base_profile,
@@ -184,6 +192,31 @@ remove = []
     # Starter lockfile
     if not paths.lock_file.is_file():
         paths.lock_file.write_text('{\n  "version": 1,\n  "agents": {}\n}\n', encoding="utf-8")
+
+    # Starter sources.toml (commented examples) + git-ignored cache dir
+    if not paths.sources_file.is_file():
+        paths.sources_file.write_text(
+            """# External skills, rules, and MCPs from public Git repos or local paths.
+# Run `agent-hub fetch <id>` (or `agent-hub fetch --all`) to pull remote updates into state/cache/.
+# Changes stay in cache until you run `agent-hub sync`.
+#
+# [[rules]]
+# id = "react-style"
+# source = "https://github.com/org/awesome-rules/blob/main/rules/react.md"
+#
+# [[skills]]
+# id = "rust-analyzer"
+# source = "https://github.com/org/agent-skills.git"
+# path = "skills/rust-analyzer"
+# ref = "main"
+#
+# [[rules]]
+# id = "local-team-rules"
+# source = "~/work/team-rules.md"
+""",
+            encoding="utf-8",
+        )
+    ensure_cache_gitignore(paths.cache_dir)
 
     console.print(f"[green]✓[/green] Initialized canonical agent-hub at: [bold]{dest}[/bold]")
 
@@ -427,6 +460,59 @@ def doctor(
         console.print("\n[yellow]Diagnostics passed with warnings.[/yellow]")
     else:
         console.print("\n[green]All diagnostic checks passed clean.[/green]")
+
+
+@app.command()
+def fetch(
+    ctx: typer.Context,
+    item_id: Annotated[
+        Optional[str],
+        typer.Argument(help="ID of the remote skill, rule, or MCP from catalog/sources.toml"),
+    ] = None,
+    all_sources: Annotated[
+        bool,
+        typer.Option("--all", help="Fetch updates for all remote sources in catalog/sources.toml"),
+    ] = False,
+    hub_dir: Annotated[
+        Optional[Path],
+        typer.Option("--hub-dir", help="Path to dotfiles agent-hub directory"),
+    ] = None,
+):
+    """Fetch remote Git sources into the git-ignored cache without modifying target agents."""
+    effective_hub_dir = hub_dir or (ctx.obj.get("hub_dir") if isinstance(ctx.obj, dict) else None)
+    paths = require_hub_paths(effective_hub_dir)
+
+    if not item_id and not all_sources:
+        manifest = load_sources_manifest(paths.sources_file)
+        remotes = list_remote_entries(manifest)
+        if not remotes:
+            console.print(f"[dim]No remote sources configured in {paths.sources_file}.[/dim]")
+            return
+        console.print("Available remote sources:")
+        for category, entry in remotes:
+            console.print(f"  - [cyan]{entry.id}[/cyan] ({category}): {entry.source}")
+        console.print("\nRun [bold]agent-hub fetch <id>[/bold] or [bold]agent-hub fetch --all[/bold].")
+        raise typer.Exit(1)
+
+    try:
+        if all_sources:
+            results = fetch_all_sources(paths)
+            if not results:
+                console.print(f"[dim]No remote sources configured in {paths.sources_file}.[/dim]")
+                return
+            for res in results:
+                icon = "[green]✓[/green]" if res.updated else "[cyan]•[/cyan]"
+                console.print(f"{icon} {res.message}")
+            console.print("\n[dim]Cached in state/cache/. Run `agent-hub diff` or `agent-hub sync` to apply.[/dim]")
+        elif item_id:
+            res = fetch_source(paths, item_id)
+            icon = "[green]✓[/green]" if res.updated else "[cyan]•[/cyan]"
+            console.print(f"{icon} {res.message}")
+            if res.commit != "local":
+                console.print("[dim]Cached in state/cache/. Run `agent-hub diff` or `agent-hub sync` to apply.[/dim]")
+    except FetchError as fe:
+        console.print(f"[red]Fetch failed:[/red] {fe}")
+        raise typer.Exit(1)
 
 
 @app.command()

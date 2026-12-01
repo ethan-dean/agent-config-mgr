@@ -65,15 +65,37 @@ def run_diagnostics(hub_paths: HubPaths, home: Path | None = None) -> DoctorRepo
         )
         return report
 
-    # Check skills for SKILL.md
+    # Check skills for SKILL.md and external source cache status
     for skill_id, skill in catalog.skills.items():
-        if not (skill.path / "SKILL.md").is_file():
+        if not skill.source_info.cached:
+            level = "WARNING" if skill.source_info.kind == "git" else "ERROR"
+            hint = f"Run 'agent-hub fetch {skill_id}'" if skill.source_info.kind == "git" else f"Missing local path: {skill.path}"
+            report.issues.append(
+                DiagnosticIssue(level, "Sources", f"Skill '{skill_id}' is not available ({hint})")
+            )
+        elif not (skill.path / "SKILL.md").is_file():
             report.issues.append(
                 DiagnosticIssue(
                     "WARNING",
                     "Skills",
                     f"Skill '{skill_id}' is missing SKILL.md at {skill.path}",
                 )
+            )
+
+    for rule_id, rule in catalog.rules.items():
+        if not rule.source_info.cached:
+            level = "WARNING" if rule.source_info.kind == "git" else "ERROR"
+            hint = f"Run 'agent-hub fetch {rule_id}'" if rule.source_info.kind == "git" else f"Missing local path: {rule.path}"
+            report.issues.append(
+                DiagnosticIssue(level, "Sources", f"Rule '{rule_id}' is not available ({hint})")
+            )
+
+    for mcp_id, mcp in catalog.mcps.items():
+        if not mcp.source_info.cached:
+            level = "WARNING" if mcp.source_info.kind == "git" else "ERROR"
+            hint = f"Run 'agent-hub fetch {mcp_id}'" if mcp.source_info.kind == "git" else "Missing local MCP file"
+            report.issues.append(
+                DiagnosticIssue(level, "Sources", f"MCP '{mcp_id}' is not available ({hint})")
             )
 
     # 3. Base profile checks

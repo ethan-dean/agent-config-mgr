@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
+from agent_hub.models.sources import SourceInfo
+
 
 class McpDefinition(BaseModel):
     """Canonical definition of an MCP server."""
@@ -18,10 +20,11 @@ class McpDefinition(BaseModel):
     headers: dict[str, str] = Field(default_factory=dict)
     env: dict[str, str] = Field(default_factory=dict)
     enabled: bool = True
+    source_info: SourceInfo = Field(default_factory=SourceInfo)
 
     @model_validator(mode="after")
     def validate_transport_requirements(self) -> "McpDefinition":
-        if self.enabled:
+        if self.enabled and self.source_info.cached:
             if self.transport == "stdio" and not self.command:
                 raise ValueError(f"MCP '{self.id}' with transport 'stdio' requires 'command'")
             if self.transport in ("http", "sse") and not self.url:
@@ -36,6 +39,7 @@ class RuleDefinition(BaseModel):
     path: Path
     description: str = ""
     content: str
+    source_info: SourceInfo = Field(default_factory=SourceInfo)
 
 
 class SkillDefinition(BaseModel):
@@ -45,6 +49,7 @@ class SkillDefinition(BaseModel):
     path: Path
     skill_file: Path
     description: str = ""
+    source_info: SourceInfo = Field(default_factory=SourceInfo)
 
 
 class Catalog(BaseModel):
