@@ -326,10 +326,17 @@ def _load_external_sources(catalog: Catalog, catalog_dir: Path, cache_dir: Path)
     # 4. External Plugins
     for entry in manifest.plugins:
         target_path, info = _resolve_entry_location(entry, hub_root, cache_dir)
-        if info.cached and target_path.is_dir():
+        plugin_dir = target_path
+        if info.cached and target_path.is_file() and target_path.name == "plugin.json":
+            if target_path.parent.name in (".claude-plugin", ".antigravity-plugin", ".gemini-plugin"):
+                plugin_dir = target_path.parent.parent
+            else:
+                plugin_dir = target_path.parent
+
+        if info.cached and plugin_dir.is_dir():
             catalog.plugins[entry.id] = _load_plugin_bundle(
                 plugin_id=entry.id,
-                plugin_dir=target_path,
+                plugin_dir=plugin_dir,
                 source_info=info,
                 fallback_desc=entry.description,
             )

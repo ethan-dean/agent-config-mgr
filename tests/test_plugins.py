@@ -136,7 +136,7 @@ def test_remote_git_plugin_fetch(sample_hub: HubPaths, tmp_path: Path):
         f"""[[plugins]]
 id = "deploy-kit"
 source = "file://{upstream.resolve()}"
-path = "plugins/deploy-kit"
+path = "plugins/deploy-kit/.claude-plugin/plugin.json"
 ref = "main"
 """,
         encoding="utf-8",

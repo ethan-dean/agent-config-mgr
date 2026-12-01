@@ -41,11 +41,21 @@ async def test_tui_app_lifecycle_and_keybindings(sample_hub: HubPaths, fake_home
         await pilot.pause()
         assert table.cursor_coordinate.row == 0
 
-        # Space key toggles cell
+        # Space key toggles cell and preserves cursor position
         initial_dirty = app.manager.dirty
         await pilot.press("space")
         await pilot.pause()
         assert app.manager.dirty != initial_dirty
+        assert table.cursor_coordinate.row == 0
+        assert table.cursor_coordinate.column == 3
+
+        # Move to another row/col and verify Space keeps cursor there too
+        table.move_cursor(row=2, column=4)
+        await pilot.pause()
+        await pilot.press("space")
+        await pilot.pause()
+        assert table.cursor_coordinate.row == 2
+        assert table.cursor_coordinate.column == 4
 
         # Open diff modal with 'd'
         await pilot.press("d")

@@ -44,6 +44,7 @@ class MatrixView(Vertical):
 
     def populate_table(self) -> None:
         table = self.query_one(MatrixTable)
+        prev_coord = table.cursor_coordinate
         table.clear()
         self.row_metadata.clear()
 
@@ -99,6 +100,11 @@ class MatrixView(Vertical):
                     *agent_cells,
                     key=row_key,
                 )
+
+        if prev_coord is not None and table.row_count > 0:
+            target_row = min(prev_coord.row, table.row_count - 1)
+            target_col = min(prev_coord.column, len(COLUMNS) - 1)
+            table.move_cursor(row=target_row, column=target_col)
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if event.input.id == "matrix-filter":

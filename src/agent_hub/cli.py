@@ -1,5 +1,6 @@
 """Typer command-line interface for agent-hub."""
 
+import shutil
 import sys
 from pathlib import Path
 from typing import Annotated, Optional
@@ -126,6 +127,23 @@ args = ["-y", "@modelcontextprotocol/server-postgres", "${DATABASE_URL}"]
         encoding="utf-8",
     )
 
+    # Starter plugin bundle
+    plugin_dir = paths.plugins_dir / "deploy-kit"
+    (plugin_dir / "skills" / "deploy-check").mkdir(parents=True, exist_ok=True)
+    (plugin_dir / "rules").mkdir(parents=True, exist_ok=True)
+    (plugin_dir / "plugin.json").write_text(
+        '{\n  "name": "deploy-kit",\n  "version": "0.1.0",\n  "description": "Starter plugin bundling deployment checks and rollout rules"\n}\n',
+        encoding="utf-8",
+    )
+    (plugin_dir / "skills" / "deploy-check" / "SKILL.md").write_text(
+        "# Deploy Check\n\nVerify build status, migrations, and health checks before deploying.\n",
+        encoding="utf-8",
+    )
+    (plugin_dir / "rules" / "rollout.md").write_text(
+        "# Rollout Guidelines\n- Always verify staging health checks before promoting to production.\n",
+        encoding="utf-8",
+    )
+
     # Starter profiles
     (paths.profiles_dir / "base.toml").write_text(
         """[skills]
@@ -136,6 +154,9 @@ enable = ["global-style", "security-checks"]
 
 [mcps]
 enable = ["github", "postgres"]
+
+[plugins]
+enable = []
 """,
         encoding="utf-8",
     )
@@ -152,6 +173,10 @@ remove = []
 [mcps]
 add = []
 remove = []
+
+[plugins]
+add = ["deploy-kit"]
+remove = []
 """,
         encoding="utf-8",
     )
@@ -167,6 +192,10 @@ remove = []
 
 [mcps]
 remove = ["postgres"]
+
+[plugins]
+add = []
+remove = []
 
 [mcps.override.github]
 args = ["-y", "@modelcontextprotocol/server-github", "--read-only"]
@@ -186,6 +215,10 @@ remove = []
 [mcps]
 add = []
 remove = []
+
+[plugins]
+add = []
+remove = []
 """,
         encoding="utf-8",
     )
@@ -194,13 +227,18 @@ remove = []
     if not paths.lock_file.is_file():
         paths.lock_file.write_text('{\n  "version": 1,\n  "agents": {}\n}\n', encoding="utf-8")
 
-    # Starter sources.toml (commented examples) + git-ignored cache dir
+    # Starter sources.toml (active remote plugin example + commented templates) + git-ignored cache dir
     if not paths.sources_file.is_file():
         paths.sources_file.write_text(
-            """# External skills, rules, and MCPs from public Git repos or local paths.
-# Run `agent-hub fetch <id>` (or `agent-hub fetch --all`) to pull remote updates into state/cache/.
-# Changes stay in cache until you run `agent-hub sync`.
-#
+            """# External skills, rules, MCPs, and plugins from public Git repos or local paths.
+# Run `agent-hub fetch <id>` (or `agent-hub fetch --all`, or press 'f' in the TUI)
+# to pull remote updates into state/cache/. Changes stay cached until `agent-hub sync`.
+
+[[plugins]]
+id = "i-have-adhd"
+source = "https://github.com/ayghri/i-have-adhd.git"
+path = ".claude-plugin/plugin.json"
+
 # [[rules]]
 # id = "react-style"
 # source = "https://github.com/org/awesome-rules/blob/main/rules/react.md"
@@ -215,16 +253,75 @@ remove = []
 # id = "local-team-rules"
 # source = "~/work/team-rules.md"
 #
-# [[plugins]]
-# id = "deploy-tools"
-# source = "https://github.com/org/claude-plugins.git"
-# path = "plugins/deploy-tools"
+# [[mcps]]
+# id = "linear"
+# source = "https://github.com/org/mcp-catalog.git"
+# path = "mcps/linear.toml"
 """,
             encoding="utf-8",
         )
     ensure_cache_gitignore(paths.cache_dir)
 
     console.print(f"[green]✓[/green] Initialized canonical agent-hub at: [bold]{dest}[/bold]")
+
+
+@app.command()
+def uninit(
+    target_dir: Annotated[
+        Optional[Path],
+        typer.Option("--dir", "-d", help="Hub directory to remove"),
+    ] = None,
+    yes: Annotated[
+        bool,
+        typer.Option("--yes", "-y", help="Skip confirmation prompt"),
+    ] = False,
+    prune: Annotated[
+        bool,
+        typer.Option("--prune", help="Also prune deployed symlinks, fenced rules, and MCPs before removing hub"),
+    ] = False,
+):
+    """Remove an initialized agent-hub directory (optionally pruning deployed targets first)."""
+    dest = target_dir or find_hub_dir()
+    paths = HubPaths(dest)
+
+    if not paths.root.exists():
+        console.print(f"[yellow]Nothing to remove:[/yellow] {paths.root} does not exist.")
+        return
+
+    if not (paths.catalog_dir.is_dir() or paths.profiles_dir.is_dir() or paths.state_dir.is_dir()):
+        console.print(
+            f"[red]Refusing to remove:[/red] {paths.root} does not look like an agent-hub directory."
+        )
+        raise typer.Exit(1)
+
+    if not yes:
+        msg = f"Remove agent-hub directory at {paths.root}?"
+        if prune:
+            msg = f"Prune deployed agent targets AND remove agent-hub directory at {paths.root}?"
+        if not typer.confirm(msg, default=False):
+            console.print("[dim]Aborted.[/dim]")
+            raise typer.Exit(0)
+
+    if prune and paths.catalog_dir.is_dir():
+        lock = load_lockfile(paths.lock_file)
+        catalog = load_catalog(paths.catalog_dir)
+        from agent_hub.models.profile import BaseProfile
+        from agent_hub.core.loader import KNOWN_AGENTS
+        from agent_hub.models.profile import AgentProfile
+
+        empty_profiles = {a: AgentProfile() for a in KNOWN_AGENTS}
+        resolved_empty = resolve_hub(
+            catalog=catalog,
+            base=BaseProfile(),
+            profiles=empty_profiles,
+            agent_defaults=DEFAULT_ENV_MODES,
+        )
+        plans = compile_hub_sync_plans(resolved_empty, lock)
+        count, _, _ = execute_plan(plans, resolved_empty, lock, force=False)
+        console.print(f"[cyan]•[/cyan] Pruned {count} deployed target entries.")
+
+    shutil.rmtree(paths.root)
+    console.print(f"[green]✓[/green] Removed agent-hub at: [bold]{paths.root}[/bold]")
 
 
 @app.command()
